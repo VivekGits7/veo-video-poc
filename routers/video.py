@@ -9,7 +9,7 @@ from schema.schemas import (
     GenerateVideoResponse,
     VideoData,
     VideoListResponse,
-    AttachmentType,
+    GenerationType,
 )
 from schema.response import (
     BaseResponse,
@@ -74,10 +74,10 @@ async def generate_video(
     - **project_id** (path): Project UUID
     - **prompt** (str, required): Text prompt for video generation (1-5000 chars)
     - **negative_prompt** (str, optional): What to avoid in the video (max 2000 chars)
-    - **attachment_type** (str, required): Values: `frames`, `ingredients`
-    - **attachment_url** (str, optional): S3 URL of reference image (required for `frames`)
-    - **first_frame_url** (str, optional): S3 URL of first frame (required for `ingredients`)
-    - **last_frame_url** (str, optional): S3 URL of last frame (required for `ingredients`)
+    - **generation_type** (str, required): Values: `text_to_video`, `image_to_video`, `frames_to_video`
+    - **attachment** (FileAttachment, optional): Reference image (required for `image_to_video`). Fields: `file_name`, `file_url`, `mime_type`, `size`
+    - **first_frame** (FileAttachment): First frame image (required for `frames_to_video`). Fields: `file_name`, `file_url`, `mime_type`, `size`
+    - **last_frame** (FileAttachment, optional): Last frame image for `frames_to_video` — if provided, generates interpolation between first and last frame
     - **model_type** (str, optional): Values: `fast` (veo-3.0), `quality` (veo-3.1). Default: `fast`
     - **aspect_ratio** (str, optional): Values: `16:9`, `9:16`. Default: `16:9`
     - Note: Video duration is fixed at 8 seconds. Generation takes 1-5 minutes
@@ -91,14 +91,19 @@ async def generate_video(
             raise NotFoundException("Project not found")
 
         # Validate attachment requirements
-        if data.attachment_type == AttachmentType.FRAMES and not data.attachment_url:
-            raise BadRequestException(
-                "attachment_url is required when attachment_type is 'frames'"
-            )
-        if data.attachment_type == AttachmentType.INGREDIENTS:
-            if not data.first_frame_url or not data.last_frame_url:
+        if data.generation_type == GenerationType.FRAMES_TO_VIDEO:
+            if not data.first_frame:
                 raise BadRequestException(
-                    "first_frame_url and last_frame_url are required when attachment_type is 'ingredients'"
+                    "first_frame is required when generation_type is 'frames_to_video'"
+                )
+        if data.generation_type == GenerationType.IMAGE_TO_VIDEO:
+            if not data.attachments or len(data.attachments) == 0:
+                raise BadRequestException(
+                    "attachments is required when generation_type is 'image_to_video' (1-3 images)"
+                )
+            if len(data.attachments) > 3:
+                raise BadRequestException(
+                    "Maximum 3 attachments allowed for image_to_video"
                 )
 
         # Determine model name for DB record
@@ -108,20 +113,21 @@ async def generate_video(
             else settings.VEO_MODEL_FAST
         )
 
-        # Determine frame URLs based on attachment type
+        # Extract file_url from FileAttachment objects
         first_frame = None
         last_frame = None
-        if data.attachment_type == AttachmentType.FRAMES:
-            first_frame = data.attachment_url
-        elif data.attachment_type == AttachmentType.INGREDIENTS:
-            first_frame = data.first_frame_url
-            last_frame = data.last_frame_url
+        attachment_urls = None
+        if data.generation_type == GenerationType.FRAMES_TO_VIDEO:
+            first_frame = data.first_frame.file_url if data.first_frame else None
+            last_frame = data.last_frame.file_url if data.last_frame else None
+        elif data.generation_type == GenerationType.IMAGE_TO_VIDEO and data.attachments:
+            attachment_urls = [a.file_url for a in data.attachments]
 
         # Create video record in pending state
         video = await GeneratedVideo.create(
             project_id=project_id,
             prompt=data.prompt,
-            attachment_type=data.attachment_type.value,
+            generation_type=data.generation_type.value,
             model=model_name,
             model_type=data.model_type.value,
             aspect_ratio=data.aspect_ratio.value,
@@ -144,9 +150,10 @@ async def generate_video(
             video_url, s3_key, generation_time = await generate_and_upload_video(
                 prompt=data.prompt,
                 project_id=project_id,
-                attachment_type=data.attachment_type.value,
+                generation_type=data.generation_type.value,
                 first_frame_url=first_frame,
                 last_frame_url=last_frame,
+                attachment_urls=attachment_urls,
                 negative_prompt=data.negative_prompt,
                 aspect_ratio=data.aspect_ratio.value,
                 model_type=data.model_type.value,
@@ -172,10 +179,17 @@ async def generate_video(
 
         except Exception as gen_error:
             # Update video record with failure
-            error_msg = get_user_friendly_message(gen_error)
-            await video.update_status(status="failed", error_message=str(gen_error))
-            logger.error(f"Video generation failed for project {project_id}: {str(gen_error)}")
-            raise VeoAPIException(detail=error_msg)
+            error_str = str(gen_error)
+            await video.update_status(status="failed", error_message=error_str)
+            logger.error(f"Video generation failed for project {project_id}: {error_str}")
+
+            # Safety filter / content policy → 400 (user can fix by changing prompt/image)
+            if "safety filter" in error_str.lower() or "rai_media_filtered" in error_str.lower() or "guardrails" in error_str.lower():
+                raise BadRequestException(
+                    detail="Video blocked by content safety filters. Try a different prompt or image that doesn't contain copyrighted or third-party content."
+                )
+
+            raise VeoAPIException(detail=get_user_friendly_message(gen_error))
 
     except (HTTPException, AppException):
         raise

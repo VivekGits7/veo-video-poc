@@ -48,14 +48,12 @@ class ApiKeyManager:
             return
         self._initialized = True
         self._rotation_lock = threading.Lock()
+        self._rotation_enabled = settings.API_ROTATION
 
-        if settings.API_ROTATION:
+        # Start with env-based keys (DB keys loaded later via reload_keys_from_db)
+        if self._rotation_enabled:
             self._keys = settings.google_api_keys
             if not self._keys:
-                logger.warning(
-                    "API_ROTATION enabled but no GOOGLE_API_KEY_N keys found, "
-                    "falling back to GOOGLE_API_KEY"
-                )
                 self._keys = [settings.GOOGLE_API_KEY] if settings.GOOGLE_API_KEY else []
         else:
             self._keys = [settings.GOOGLE_API_KEY] if settings.GOOGLE_API_KEY else []
@@ -67,14 +65,47 @@ class ApiKeyManager:
         if self._keys:
             logger.info(
                 f"API Key Manager initialized with {len(self._keys)} key(s), "
-                f"rotation={'enabled' if settings.API_ROTATION else 'disabled'}"
+                f"rotation={'enabled' if self._rotation_enabled else 'disabled'}"
             )
         else:
-            logger.error("No Google API keys configured")
+            logger.warning("No Google API keys configured (will load from DB on startup)")
 
     @property
     def rotation_enabled(self) -> bool:
-        return settings.API_ROTATION
+        return self._rotation_enabled
+
+    def set_rotation_enabled(self, enabled: bool) -> None:
+        """Toggle rotation at runtime."""
+        with self._rotation_lock:
+            self._rotation_enabled = enabled
+            logger.info(f"API rotation {'enabled' if enabled else 'disabled'}")
+
+    async def reload_keys_from_db(self) -> None:
+        """Reload active API keys from the database."""
+        try:
+            from models.setting import ApiKey
+            db_keys = await ApiKey.get_active_decrypted_keys()
+
+            with self._rotation_lock:
+                if db_keys:
+                    self._keys = db_keys
+                    self._current_index = 0
+                    self._exhausted.clear()
+                    self._client = None
+                    logger.info(f"Loaded {len(db_keys)} active API key(s) from database")
+                else:
+                    # Fallback to env key if no DB keys
+                    if settings.GOOGLE_API_KEY:
+                        self._keys = [settings.GOOGLE_API_KEY]
+                        logger.warning("No active DB keys, falling back to GOOGLE_API_KEY from .env")
+                    else:
+                        self._keys = []
+                        logger.warning("No API keys available (DB empty, no env key)")
+                    self._current_index = 0
+                    self._exhausted.clear()
+                    self._client = None
+        except Exception as e:
+            logger.error(f"Failed to reload keys from DB: {e}")
 
     def get_client(self) -> genai.Client:
         """Get a Gemini client with the current active API key."""
@@ -98,7 +129,7 @@ class ApiKeyManager:
 
     def rotate_key(self) -> bool:
         """Rotate to the next available API key. Returns False if all exhausted."""
-        if not self.rotation_enabled:
+        if not self._rotation_enabled:
             logger.warning("API key rotation is disabled, cannot rotate")
             return False
 
@@ -125,7 +156,8 @@ class ApiKeyManager:
             self._current_index = 0
             self._exhausted.clear()
             self._client = None
-            logger.info(f"API key reset to key 1/{len(self._keys)}")
+            if self._keys:
+                logger.info(f"API key reset to key 1/{len(self._keys)}")
 
     def reset_exhausted(self) -> None:
         """Reset all keys to available state."""

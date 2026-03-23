@@ -15,7 +15,7 @@ class GeneratedVideo:
         self.project_id = kwargs.get("project_id")
         self.prompt = kwargs.get("prompt")
         self.negative_prompt = kwargs.get("negative_prompt")
-        self.attachment_type = kwargs.get("attachment_type")
+        self.generation_type = kwargs.get("generation_type")
         self.model = kwargs.get("model")
         self.model_type = kwargs.get("model_type")
         self.aspect_ratio = kwargs.get("aspect_ratio")
@@ -41,7 +41,7 @@ class GeneratedVideo:
         cls,
         project_id: str,
         prompt: str,
-        attachment_type: str,
+        generation_type: str,
         model: str,
         model_type: str,
         aspect_ratio: str,
@@ -52,7 +52,7 @@ class GeneratedVideo:
     ) -> Optional["GeneratedVideo"]:
         query = """
             INSERT INTO generated_videos (
-                video_id, project_id, prompt, negative_prompt, attachment_type,
+                video_id, project_id, prompt, negative_prompt, generation_type,
                 model, model_type, aspect_ratio, duration_seconds,
                 first_frame_url, last_frame_url, status, created_at, updated_at
             )
@@ -65,7 +65,7 @@ class GeneratedVideo:
             uuid.UUID(project_id),
             prompt,
             negative_prompt,
-            attachment_type,
+            generation_type,
             model,
             model_type,
             aspect_ratio,
@@ -137,7 +137,7 @@ class GeneratedVideo:
             "project_id": str(self.project_id),
             "prompt": self.prompt,
             "negative_prompt": self.negative_prompt,
-            "attachment_type": self.attachment_type,
+            "generation_type": self.generation_type,
             "model": self.model,
             "model_type": self.model_type,
             "aspect_ratio": self.aspect_ratio,

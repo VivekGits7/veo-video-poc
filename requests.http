@@ -45,64 +45,124 @@ GET http://localhost:8000/api/projects?limit=50&offset=0
 ### Replace {{project_id}} with the actual UUID from step 1
 GET http://localhost:8000/api/projects/{{project_id}}
 
+###
+
+### 4. Update project name and/or description
+PATCH http://localhost:8000/api/projects/{{project_id}}
+Content-Type: application/json
+
+{
+  "name": "Updated Project Name",
+  "description": "Updated description for the video project"
+}
+
+###
+
+### 5. Delete a project (soft delete)
+DELETE http://localhost:8000/api/projects/{{project_id}}
+
 
 ### ==================== UPLOADS (Presigned S3 URLs) ====================
 
-### 4. Get presigned upload URL for a reference image
+### 6. Get presigned upload URL for a reference image
 ###    After receiving the response, upload the file directly to S3 using
 ###    the returned `base_url` and `fields` (see Frontend Integration below)
 GET http://localhost:8000/api/uploads/presigned-url?file_name=reference.png&file_type=image/png&folder=attachment
 
 ###
 
-### 5. Get presigned upload URL with sub-folder (e.g. project-scoped)
+### 7. Get presigned upload URL with sub-folder (e.g. project-scoped)
 GET http://localhost:8000/api/uploads/presigned-url?file_name=first_frame.jpg&file_type=image/jpeg&folder=attachment&sub_folder={{project_id}}
 
 
 ### ==================== VIDEO GENERATION ====================
 
-### 6. Generate video — FRAMES mode (single reference image)
-###    Uses the reference image as the first frame for image-to-video generation
-POST http://localhost:8000/api/projects/{{project_id}}/generate
-Content-Type: application/json
-
-{
-  "prompt": "A cinematic slow-motion shot of a coffee cup being filled with steaming espresso, warm lighting, shallow depth of field, professional product photography style",
-  "negative_prompt": "blurry, distorted, low quality, text, watermark",
-  "attachment_type": "frames",
-  "attachment_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/reference.png",
-  "model_type": "fast",
-  "aspect_ratio": "16:9"
-}
-
-###
-
-### 7. Generate video — INGREDIENTS mode (first + last frame interpolation)
-###    Uses both first_frame and last_frame for video interpolation
-POST http://localhost:8000/api/projects/{{project_id}}/generate
-Content-Type: application/json
-
-{
-  "prompt": "Smooth cinematic transition from a sunrise landscape to a sunset landscape, gentle camera movement, golden hour lighting",
-  "negative_prompt": "blurry, distorted, abrupt cuts, low quality",
-  "attachment_type": "ingredients",
-  "first_frame_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/first_frame.jpg",
-  "last_frame_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/last_frame.jpg",
-  "model_type": "quality",
-  "aspect_ratio": "16:9"
-}
-
-###
-
-### 8. Generate video — TEXT ONLY (no image attachments)
-###    Pure text-to-video generation (pass "frames" with no attachment_url)
+### 8. Generate video — TEXT TO VIDEO (no attachments needed)
+###    Pure text-to-video generation
 POST http://localhost:8000/api/projects/{{project_id}}/generate
 Content-Type: application/json
 
 {
   "prompt": "A serene sunset over the ocean with gentle waves crashing on the shore, cinematic 4K quality, warm golden lighting",
   "negative_prompt": "blurry, shaky, low resolution",
-  "attachment_type": "frames",
+  "generation_type": "text_to_video",
+  "model_type": "fast",
+  "aspect_ratio": "16:9"
+}
+
+###
+
+### 9. Generate video — IMAGE TO VIDEO (reference images, up to 3)
+###    Uses reference images for image-to-video generation
+POST http://localhost:8000/api/projects/{{project_id}}/generate
+Content-Type: application/json
+
+{
+  "prompt": "A cinematic slow-motion shot of a coffee cup being filled with steaming espresso, warm lighting, shallow depth of field, professional product photography style",
+  "negative_prompt": "blurry, distorted, low quality, text, watermark",
+  "generation_type": "image_to_video",
+  "attachments": [
+    {
+      "file_name": "reference1.png",
+      "file_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/reference1.png",
+      "mime_type": "image/png",
+      "size": 204800
+    },
+    {
+      "file_name": "reference2.jpg",
+      "file_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/reference2.jpg",
+      "mime_type": "image/jpeg",
+      "size": 153600
+    }
+  ],
+  "model_type": "quality",
+  "aspect_ratio": "16:9"
+}
+
+###
+
+### 10. Generate video — FRAMES TO VIDEO (first frame only — image-to-video)
+###    Uses first_frame as the starting frame, Veo animates from it
+POST http://localhost:8000/api/projects/{{project_id}}/generate
+Content-Type: application/json
+
+{
+  "prompt": "Camera slowly zooms into the landscape with gentle wind blowing through the trees",
+  "negative_prompt": "blurry, distorted, low quality",
+  "generation_type": "frames_to_video",
+  "first_frame": {
+    "file_name": "first_frame.jpg",
+    "file_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/first_frame.jpg",
+    "mime_type": "image/jpeg",
+    "size": 153600
+  },
+  "model_type": "fast",
+  "aspect_ratio": "16:9"
+}
+
+###
+
+### 11. Generate video — FRAMES TO VIDEO (first + last frame interpolation)
+###    Uses both first_frame and last_frame — Veo interpolates between them
+POST http://localhost:8000/api/projects/{{project_id}}/generate
+Content-Type: application/json
+
+{
+  "prompt": "Smooth cinematic transition from a sunrise landscape to a sunset landscape, gentle camera movement, golden hour lighting",
+  "negative_prompt": "blurry, distorted, abrupt cuts, low quality",
+  "generation_type": "frames_to_video",
+  "first_frame": {
+    "file_name": "first_frame.jpg",
+    "file_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/first_frame.jpg",
+    "mime_type": "image/jpeg",
+    "size": 153600
+  },
+  "last_frame": {
+    "file_name": "last_frame.jpg",
+    "file_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/last_frame.jpg",
+    "mime_type": "image/jpeg",
+    "size": 163840
+  },
   "model_type": "fast",
   "aspect_ratio": "9:16"
 }
@@ -110,14 +170,78 @@ Content-Type: application/json
 
 ### ==================== VIDEO MANAGEMENT ====================
 
-### 9. List all videos for a project
+### 12. List all videos for a project
 GET http://localhost:8000/api/projects/{{project_id}}/videos?limit=50&offset=0
 
 ###
 
-### 10. Delete a generated video
+### 13. Delete a generated video
 ### Replace {{video_id}} with the actual UUID
 DELETE http://localhost:8000/api/projects/{{project_id}}/videos/{{video_id}}
+
+
+### ==================== SETTINGS - API KEY MANAGEMENT ====================
+
+### 14. Add a new API key (stored encrypted in DB)
+POST http://localhost:8000/api/settings/api-keys
+Content-Type: application/json
+
+{
+  "key_name": "gemini-key-1",
+  "api_key": "AIzaSyBvsOtsTt0v59cLp8E1dUcsiTvTxK6WA1M"
+}
+
+###
+
+### 15. List all API keys (masked values)
+GET http://localhost:8000/api/settings/api-keys
+
+###
+
+### 16. Update an API key (name and/or key value)
+### Replace {{key_id}} with the actual UUID
+PATCH http://localhost:8000/api/settings/api-keys/{{key_id}}
+Content-Type: application/json
+
+{
+  "key_name": "gemini-key-1-updated",
+  "api_key": "AIzaSyNewKeyValue..."
+}
+
+###
+
+### 17. Toggle API key active/inactive
+PATCH http://localhost:8000/api/settings/api-keys/{{key_id}}/toggle
+
+###
+
+### 18. Delete an API key
+DELETE http://localhost:8000/api/settings/api-keys/{{key_id}}
+
+###
+
+### 19. Get API rotation status
+GET http://localhost:8000/api/settings/api-rotation
+
+###
+
+### 20. Enable API key rotation
+PATCH http://localhost:8000/api/settings/api-rotation
+Content-Type: application/json
+
+{
+  "enabled": true
+}
+
+###
+
+### 21. Disable API key rotation
+PATCH http://localhost:8000/api/settings/api-rotation
+Content-Type: application/json
+
+{
+  "enabled": false
+}
 
 
 ### ============================================================
@@ -158,32 +282,51 @@ DELETE http://localhost:8000/api/projects/{{project_id}}/videos/{{video_id}}
 ###
 ### === Step 3: Generate Video ===
 ###
-###   // FRAMES mode (single reference image)
+###   // TEXT TO VIDEO (no attachments)
 ###   const genRes = await fetch(`/api/projects/${projectId}/generate`, {
 ###     method: 'POST',
 ###     headers: { 'Content-Type': 'application/json' },
 ###     body: JSON.stringify({
-###       prompt: 'Your video description here',
-###       attachment_type: 'frames',
-###       attachment_url: imageUrl,
-###       model_type: 'fast',       // or 'quality'
-###       aspect_ratio: '16:9',     // or '9:16'
+###       prompt: 'A serene sunset over the ocean',
+###       generation_type: 'text_to_video',
+###       model_type: 'fast',
+###       aspect_ratio: '16:9',
 ###     }),
 ###   });
 ###   const { data: video } = await genRes.json();
 ###   // video.video_url → S3 URL of generated video
 ###   // video.status → 'completed' or 'failed'
 ###
-###   // INGREDIENTS mode (first + last frame)
+###   // IMAGE TO VIDEO (reference images, up to 3)
 ###   const genRes2 = await fetch(`/api/projects/${projectId}/generate`, {
 ###     method: 'POST',
 ###     headers: { 'Content-Type': 'application/json' },
 ###     body: JSON.stringify({
-###       prompt: 'Smooth transition between scenes',
-###       attachment_type: 'ingredients',
-###       first_frame_url: firstImageUrl,
-###       last_frame_url: lastImageUrl,
+###       prompt: 'Your video description here',
+###       generation_type: 'image_to_video',
+###       attachments: [
+###         { file_name: file.name, file_url: upload.file_url, mime_type: file.type, size: file.size },
+###       ],
 ###       model_type: 'quality',
+###       aspect_ratio: '16:9',
+###     }),
+###   });
+###
+###   // FRAMES TO VIDEO (first_frame required, last_frame optional)
+###   const genRes3 = await fetch(`/api/projects/${projectId}/generate`, {
+###     method: 'POST',
+###     headers: { 'Content-Type': 'application/json' },
+###     body: JSON.stringify({
+###       prompt: 'Animate this scene with gentle camera movement',
+###       generation_type: 'frames_to_video',
+###       first_frame: {
+###         file_name: firstFile.name,
+###         file_url: firstUpload.file_url,
+###         mime_type: firstFile.type,
+###         size: firstFile.size,
+###       },
+###       // last_frame is optional — omit for single-frame, include for interpolation
+###       model_type: 'fast',
 ###       aspect_ratio: '16:9',
 ###     }),
 ###   });

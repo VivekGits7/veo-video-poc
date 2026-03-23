@@ -13,6 +13,7 @@ from services.database import create_db_pool, close_db_pool
 from routers.project import router as project_router
 from routers.video import router as video_router
 from routers.upload import router as upload_router
+from routers.setting import router as setting_router
 from limiter import limiter
 from error import setup_error_handlers
 from middleware.request_logging import RequestLoggingMiddleware, SecurityHeadersMiddleware
@@ -27,6 +28,11 @@ async def lifespan(app: FastAPI):
     """Application lifecycle management."""
     await create_db_pool()
     logger.info("Database pool created")
+
+    # Load API keys from DB (overrides .env keys if DB has active keys)
+    from services.api_key_manager import api_key_manager
+    await api_key_manager.reload_keys_from_db()
+
     yield
     await close_db_pool()
     logger.info("Database pool closed")
@@ -76,6 +82,7 @@ app.add_middleware(
 app.include_router(project_router)
 app.include_router(video_router)
 app.include_router(upload_router)
+app.include_router(setting_router)
 
 
 @app.get("/", tags=["Health"])

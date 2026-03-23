@@ -11,10 +11,11 @@ from schema.response import BaseResponse
 # ==================== ENUMS ====================
 
 
-class AttachmentType(str, Enum):
-    """Type of attachment for video generation."""
-    FRAMES = "frames"
-    INGREDIENTS = "ingredients"
+class GenerationType(str, Enum):
+    """Type of video generation."""
+    TEXT_TO_VIDEO = "text_to_video"
+    IMAGE_TO_VIDEO = "image_to_video"
+    FRAMES_TO_VIDEO = "frames_to_video"
 
 
 class ModelType(str, Enum):
@@ -75,6 +76,29 @@ class CreateProjectRequest(BaseModel):
         return v
 
 
+class UpdateProjectRequest(BaseModel):
+    """Request to update a project."""
+    name: Optional[str] = Field(
+        None, min_length=1, max_length=255,
+        description="Updated project name",
+        examples=["Updated Project Name"],
+    )
+    description: Optional[str] = Field(
+        None, max_length=1000,
+        description="Updated project description",
+        examples=["Updated description for the project"],
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            v = v.strip()
+            if not v:
+                raise ValueError("Name cannot be empty")
+        return v
+
+
 class ProjectData(BaseModel):
     """Typed response data model for project."""
     project_id: str = Field(..., description="Unique UUID of the project", examples=["c9636f46-1080-4729-8f88-d2acd16fcfe7"])
@@ -109,6 +133,17 @@ class ProjectListResponse(BaseResponse):
     model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "Found 10 projects", "data": [{"project_id": "c9636f46-1080-4729-8f88-d2acd16fcfe7", "name": "My Video Project", "description": "A demo project", "status": "active", "created_at": "2025-01-15T10:30:00"}], "total": 10, "limit": 50, "offset": 0}})
 
 
+# ==================== FILE ATTACHMENT ====================
+
+
+class FileAttachment(BaseModel):
+    """File attachment metadata with S3 URL."""
+    file_name: str = Field(..., min_length=1, max_length=255, description="File name", examples=["reference.jpg"])
+    file_url: str = Field(..., description="S3 URL to access the file", examples=["https://bucket.s3.amazonaws.com/attachments/reference.jpg"])
+    mime_type: str = Field(..., description="MIME type of the file", examples=["image/jpeg"])
+    size: Optional[int] = Field(default=None, description="File size in bytes", examples=[1024])
+
+
 # ==================== VIDEO GENERATION SCHEMAS ====================
 
 
@@ -124,25 +159,23 @@ class GenerateVideoRequest(BaseModel):
         description="What to avoid in the video",
         examples=["blurry, distorted, low quality, text overlay"],
     )
-    attachment_type: AttachmentType = Field(
+    generation_type: GenerationType = Field(
         ...,
-        description="Type of attachment: 'frames' for single reference image, 'ingredients' for first_frame + last_frame images",
-        examples=["frames"],
+        description="Video generation mode: 'text_to_video' (no attachment), 'image_to_video' (reference image), 'frames_to_video' (first + last frame interpolation)",
+        examples=["text_to_video"],
     )
-    attachment_url: Optional[str] = Field(
+    attachments: Optional[List[FileAttachment]] = Field(
         None,
-        description="S3 URL of reference image (required when attachment_type is 'frames')",
-        examples=["https://bucket.s3.region.amazonaws.com/uploads/attachments/image.png"],
+        description="Reference image attachments, up to 3 images (required when generation_type is 'image_to_video')",
+        max_length=3,
     )
-    first_frame_url: Optional[str] = Field(
+    first_frame: Optional[FileAttachment] = Field(
         None,
-        description="S3 URL of first frame image (required when attachment_type is 'ingredients')",
-        examples=["https://bucket.s3.region.amazonaws.com/uploads/attachments/first.png"],
+        description="First frame image attachment (required when generation_type is 'frames_to_video')",
     )
-    last_frame_url: Optional[str] = Field(
+    last_frame: Optional[FileAttachment] = Field(
         None,
-        description="S3 URL of last frame image (required when attachment_type is 'ingredients')",
-        examples=["https://bucket.s3.region.amazonaws.com/uploads/attachments/last.png"],
+        description="Last frame image attachment (optional for 'frames_to_video' — enables interpolation between two frames)",
     )
     model_type: ModelType = Field(
         default=ModelType.FAST,
@@ -170,7 +203,7 @@ class VideoData(BaseModel):
     project_id: str = Field(..., description="Project UUID", examples=["c9636f46-1080-4729-8f88-d2acd16fcfe7"])
     prompt: str = Field(..., description="Generation prompt used", examples=["A serene sunset over the ocean"])
     negative_prompt: Optional[str] = Field(None, description="Negative prompt used")
-    attachment_type: str = Field(..., description="Attachment type used", examples=["frames"])
+    generation_type: str = Field(..., description="Generation type used", examples=["text_to_video"])
     model: str = Field(..., description="Veo model used", examples=["veo-3.0-generate-preview"])
     model_type: str = Field(..., description="Model type selected", examples=["fast"])
     aspect_ratio: str = Field(..., description="Aspect ratio", examples=["16:9"])
@@ -188,7 +221,7 @@ class VideoData(BaseModel):
 class GenerateVideoResponse(BaseResponse):
     """Response after initiating video generation."""
     data: VideoData = Field(..., description="Generated video data")
-    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "Video generated successfully", "data": {"video_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "project_id": "c9636f46-1080-4729-8f88-d2acd16fcfe7", "prompt": "A serene sunset over the ocean", "negative_prompt": None, "attachment_type": "frames", "model": "veo-3.0-generate-preview", "model_type": "fast", "aspect_ratio": "16:9", "duration_seconds": 8, "video_url": "https://bucket.s3.region.amazonaws.com/uploads/videos/project-id/video.mp4", "first_frame_url": None, "last_frame_url": None, "status": "completed", "generation_time_seconds": 120.5, "error_message": None, "created_at": "2025-01-15T10:30:00", "updated_at": "2025-01-15T10:32:00"}}})
+    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "Video generated successfully", "data": {"video_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "project_id": "c9636f46-1080-4729-8f88-d2acd16fcfe7", "prompt": "A serene sunset over the ocean", "negative_prompt": None, "generation_type": "text_to_video", "model": "veo-3.0-generate-preview", "model_type": "fast", "aspect_ratio": "16:9", "duration_seconds": 8, "video_url": "https://bucket.s3.region.amazonaws.com/uploads/videos/project-id/video.mp4", "first_frame_url": None, "last_frame_url": None, "status": "completed", "generation_time_seconds": 120.5, "error_message": None, "created_at": "2025-01-15T10:30:00", "updated_at": "2025-01-15T10:32:00"}}})
 
 
 class VideoListResponse(BaseResponse):
@@ -197,7 +230,90 @@ class VideoListResponse(BaseResponse):
     total: int = Field(..., description="Total number of videos", examples=[5])
     limit: int = Field(..., description="Items per page", examples=[50])
     offset: int = Field(..., description="Items skipped", examples=[0])
-    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "Found 5 videos", "data": [{"video_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "project_id": "c9636f46-1080-4729-8f88-d2acd16fcfe7", "prompt": "A serene sunset", "negative_prompt": None, "attachment_type": "frames", "model": "veo-3.0-generate-preview", "model_type": "fast", "aspect_ratio": "16:9", "duration_seconds": 8, "video_url": "https://bucket.s3.region.amazonaws.com/uploads/videos/video.mp4", "first_frame_url": None, "last_frame_url": None, "status": "completed", "generation_time_seconds": 120.5, "error_message": None, "created_at": "2025-01-15T10:30:00", "updated_at": "2025-01-15T10:32:00"}], "total": 5, "limit": 50, "offset": 0}})
+    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "Found 5 videos", "data": [{"video_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "project_id": "c9636f46-1080-4729-8f88-d2acd16fcfe7", "prompt": "A serene sunset", "negative_prompt": None, "generation_type": "text_to_video", "model": "veo-3.0-generate-preview", "model_type": "fast", "aspect_ratio": "16:9", "duration_seconds": 8, "video_url": "https://bucket.s3.region.amazonaws.com/uploads/videos/video.mp4", "first_frame_url": None, "last_frame_url": None, "status": "completed", "generation_time_seconds": 120.5, "error_message": None, "created_at": "2025-01-15T10:30:00", "updated_at": "2025-01-15T10:32:00"}], "total": 5, "limit": 50, "offset": 0}})
+
+
+# ==================== UPLOAD SCHEMAS ====================
+
+
+# ==================== SETTINGS / API KEY SCHEMAS ====================
+
+
+class AddApiKeyRequest(BaseModel):
+    """Request to add a new API key."""
+    key_name: str = Field(
+        ..., min_length=1, max_length=100,
+        description="A label for this API key",
+        examples=["gemini-key-1"],
+    )
+    api_key: str = Field(
+        ..., min_length=10, max_length=255,
+        description="The raw Google Gemini API key",
+        examples=["AIzaSy..."],
+    )
+
+    @field_validator("key_name")
+    @classmethod
+    def validate_key_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Key name cannot be empty")
+        return v
+
+
+class UpdateApiKeyRequest(BaseModel):
+    """Request to update an existing API key."""
+    key_name: Optional[str] = Field(
+        None, min_length=1, max_length=100,
+        description="Updated label for this API key",
+        examples=["gemini-key-updated"],
+    )
+    api_key: Optional[str] = Field(
+        None, min_length=10, max_length=255,
+        description="New raw Google Gemini API key",
+        examples=["AIzaSy..."],
+    )
+
+
+class ApiKeyData(BaseModel):
+    """API key data with masked key value."""
+    key_id: str = Field(..., description="UUID of the API key", examples=["a1b2c3d4-5678-90ab-cdef-1234567890ab"])
+    key_name: str = Field(..., description="Label for this key", examples=["gemini-key-1"])
+    masked_key: str = Field(..., description="Masked API key (first 8 + last 4 chars)", examples=["AIzaSyBv***WA1M"])
+    is_active: bool = Field(..., description="Whether this key is active for rotation", examples=[True])
+    created_at: Optional[str] = Field(None, description="Creation timestamp")
+    updated_at: Optional[str] = Field(None, description="Update timestamp")
+
+
+class ApiKeyResponse(BaseResponse):
+    """Response with a single API key."""
+    data: ApiKeyData = Field(..., description="API key data")
+    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "API key added", "data": {"key_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "key_name": "gemini-key-1", "masked_key": "AIzaSyBv***WA1M", "is_active": True, "created_at": "2025-01-15T10:30:00", "updated_at": "2025-01-15T10:30:00"}}})
+
+
+class ApiKeyListResponse(BaseResponse):
+    """Response with list of API keys."""
+    data: List[ApiKeyData] = Field(..., description="List of API keys")
+    total: int = Field(..., description="Total number of keys", examples=[3])
+    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "Found 3 API keys", "data": [{"key_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "key_name": "gemini-key-1", "masked_key": "AIzaSyBv***WA1M", "is_active": True, "created_at": "2025-01-15T10:30:00", "updated_at": "2025-01-15T10:30:00"}], "total": 3}})
+
+
+class ApiRotationData(BaseModel):
+    """API rotation status data."""
+    rotation_enabled: bool = Field(..., description="Whether API key rotation is enabled", examples=[True])
+    total_keys: int = Field(..., description="Total number of API keys", examples=[3])
+    active_keys: int = Field(..., description="Number of active API keys", examples=[2])
+
+
+class ApiRotationResponse(BaseResponse):
+    """Response with API rotation status."""
+    data: ApiRotationData = Field(..., description="Rotation status data")
+    model_config = ConfigDict(json_schema_extra={"example": {"success": True, "message": "API rotation is enabled", "data": {"rotation_enabled": True, "total_keys": 3, "active_keys": 2}}})
+
+
+class ToggleRotationRequest(BaseModel):
+    """Request to toggle API rotation."""
+    enabled: bool = Field(..., description="Enable or disable API key rotation", examples=[True])
 
 
 # ==================== UPLOAD SCHEMAS ====================

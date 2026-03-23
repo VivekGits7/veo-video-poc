@@ -5,12 +5,13 @@ from fastapi import APIRouter, HTTPException, Request, Query, status
 from models.project import Project
 from schema.schemas import (
     CreateProjectRequest,
+    UpdateProjectRequest,
     CreateProjectResponse,
     ProjectData,
     ProjectListResponse,
     ProjectListItem,
 )
-from schema.response import COMMON_ERROR_RESPONSES, BadRequestResponse, NotFoundResponse
+from schema.response import BaseResponse, COMMON_ERROR_RESPONSES, BadRequestResponse, NotFoundResponse
 from error import AppException, NotFoundException, BadRequestException, validate_uuid
 from limiter import limiter
 from logger import get_logger
@@ -154,4 +155,114 @@ async def get_project(
         raise
     except Exception as e:
         logger.error(f"Get project error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.patch(
+    "/{project_id}",
+    response_model=CreateProjectResponse,
+    summary="Update project",
+    responses={
+        **COMMON_ERROR_RESPONSES,
+        200: {
+            "model": CreateProjectResponse,
+            "description": "Project updated successfully",
+        },
+        400: {
+            "model": BadRequestResponse,
+            "description": "Invalid input data or malformed UUID",
+        },
+        404: {
+            "model": NotFoundResponse,
+            "description": "Project not found",
+        },
+    },
+)
+@limiter.limit("30/minute")
+async def update_project(
+    request: Request,
+    project_id: str,
+    data: UpdateProjectRequest,
+) -> CreateProjectResponse:
+    """
+    Update a project's name and/or description.
+
+    - **project_id** (path): Project UUID
+    - **name** (str, optional): Updated project name (1-255 chars)
+    - **description** (str, optional): Updated project description (max 1000 chars)
+    """
+    try:
+        validate_uuid((project_id, "project_id"))
+
+        if data.name is None and data.description is None:
+            raise BadRequestException("At least one of 'name' or 'description' must be provided")
+
+        project = await Project.find_by_id(project_id)
+        if not project or project.status == "deleted":
+            raise NotFoundException("Project not found")
+
+        await project.update(name=data.name, description=data.description)
+
+        project = await Project.find_by_id(project_id)
+
+        return CreateProjectResponse(
+            success=True,
+            message="Project updated successfully",
+            data=ProjectData(**project.to_dict()),
+        )
+    except (HTTPException, AppException):
+        raise
+    except Exception as e:
+        logger.error(f"Update project error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.delete(
+    "/{project_id}",
+    response_model=BaseResponse,
+    summary="Delete project",
+    responses={
+        **COMMON_ERROR_RESPONSES,
+        200: {
+            "model": BaseResponse,
+            "description": "Project deleted successfully",
+        },
+        400: {
+            "model": BadRequestResponse,
+            "description": "Invalid project_id format",
+        },
+        404: {
+            "model": NotFoundResponse,
+            "description": "Project not found",
+        },
+    },
+)
+@limiter.limit("10/minute")
+async def delete_project(
+    request: Request,
+    project_id: str,
+) -> BaseResponse:
+    """
+    Soft delete a project.
+
+    - **project_id** (path): Project UUID
+    - Note: This soft deletes the project (sets status to 'deleted')
+    """
+    try:
+        validate_uuid((project_id, "project_id"))
+
+        project = await Project.find_by_id(project_id)
+        if not project or project.status == "deleted":
+            raise NotFoundException("Project not found")
+
+        await project.delete()
+
+        return BaseResponse(
+            success=True,
+            message="Project deleted successfully",
+        )
+    except (HTTPException, AppException):
+        raise
+    except Exception as e:
+        logger.error(f"Delete project error: {str(e)}")
         raise HTTPException(status_code=500, detail="Internal server error")

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     VEO_POLL_INTERVAL: int = Field(default=10, description="Polling interval for video generation")
     VEO_TIMEOUT: int = Field(default=600, description="Video generation timeout in seconds")
 
+    # ==================== ENCRYPTION ====================
+    ENCRYPTION_KEY: str = Field(default="", description="Fernet encryption key for API key storage")
+
     # ==================== AWS S3 CONFIGURATION ====================
     AWS_REGION: str = Field(default="ap-south-1", description="AWS region")
     AWS_ACCESS_KEY_ID: str = Field(default="", description="AWS access key ID")
