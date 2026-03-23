@@ -1,0 +1,20 @@
+[project]
+name = "veo-video-poc"
+version = "0.1.0"
+description = "Veo Video Generation POC - Generate videos using Google Veo API"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi[standard]>=0.133.1",
+    "uvicorn[standard]>=0.41.0",
+    "asyncpg>=0.31.0",
+    "pydantic[email]>=2.12.5",
+    "pydantic-settings>=2.9.1",
+    "slowapi>=0.1.9",
+    "python-multipart>=0.0.22",
+    "google-genai>=1.65.0",
+    "Pillow>=11.0.0",
+    "aioboto3>=13.3.0",
+    "boto3>=1.38.0",
+    "httpx>=0.28.1",
+]

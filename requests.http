@@ -1,0 +1,203 @@
+### ============================================================
+### VEO VIDEO GENERATION API - HTTP Request Reference
+### ============================================================
+### Base URL: http://localhost:8000
+### Swagger Docs: http://localhost:8000/docs
+###
+### FLOW:
+###   1. Create a project
+###   2. Upload reference images via presigned URL
+###   3. Generate video with Veo API
+###   4. List / delete generated videos
+### ============================================================
+
+
+### ==================== HEALTH ====================
+
+### Health Check
+GET http://localhost:8000/health
+
+###
+
+### Root
+GET http://localhost:8000/
+
+
+### ==================== PROJECTS ====================
+
+### 1. Create a new project
+POST http://localhost:8000/api/projects
+Content-Type: application/json
+
+{
+  "name": "Product Demo Videos",
+  "description": "Video assets for the Q1 product launch campaign"
+}
+
+###
+
+### 2. List all projects (paginated)
+GET http://localhost:8000/api/projects?limit=50&offset=0
+
+###
+
+### 3. Get project by ID
+### Replace {{project_id}} with the actual UUID from step 1
+GET http://localhost:8000/api/projects/{{project_id}}
+
+
+### ==================== UPLOADS (Presigned S3 URLs) ====================
+
+### 4. Get presigned upload URL for a reference image
+###    After receiving the response, upload the file directly to S3 using
+###    the returned `base_url` and `fields` (see Frontend Integration below)
+GET http://localhost:8000/api/uploads/presigned-url?file_name=reference.png&file_type=image/png&folder=attachment
+
+###
+
+### 5. Get presigned upload URL with sub-folder (e.g. project-scoped)
+GET http://localhost:8000/api/uploads/presigned-url?file_name=first_frame.jpg&file_type=image/jpeg&folder=attachment&sub_folder={{project_id}}
+
+
+### ==================== VIDEO GENERATION ====================
+
+### 6. Generate video — FRAMES mode (single reference image)
+###    Uses the reference image as the first frame for image-to-video generation
+POST http://localhost:8000/api/projects/{{project_id}}/generate
+Content-Type: application/json
+
+{
+  "prompt": "A cinematic slow-motion shot of a coffee cup being filled with steaming espresso, warm lighting, shallow depth of field, professional product photography style",
+  "negative_prompt": "blurry, distorted, low quality, text, watermark",
+  "attachment_type": "frames",
+  "attachment_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/reference.png",
+  "model_type": "fast",
+  "aspect_ratio": "16:9"
+}
+
+###
+
+### 7. Generate video — INGREDIENTS mode (first + last frame interpolation)
+###    Uses both first_frame and last_frame for video interpolation
+POST http://localhost:8000/api/projects/{{project_id}}/generate
+Content-Type: application/json
+
+{
+  "prompt": "Smooth cinematic transition from a sunrise landscape to a sunset landscape, gentle camera movement, golden hour lighting",
+  "negative_prompt": "blurry, distorted, abrupt cuts, low quality",
+  "attachment_type": "ingredients",
+  "first_frame_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/first_frame.jpg",
+  "last_frame_url": "https://your-bucket.s3.ap-south-1.amazonaws.com/uploads/attachments/last_frame.jpg",
+  "model_type": "quality",
+  "aspect_ratio": "16:9"
+}
+
+###
+
+### 8. Generate video — TEXT ONLY (no image attachments)
+###    Pure text-to-video generation (pass "frames" with no attachment_url)
+POST http://localhost:8000/api/projects/{{project_id}}/generate
+Content-Type: application/json
+
+{
+  "prompt": "A serene sunset over the ocean with gentle waves crashing on the shore, cinematic 4K quality, warm golden lighting",
+  "negative_prompt": "blurry, shaky, low resolution",
+  "attachment_type": "frames",
+  "model_type": "fast",
+  "aspect_ratio": "9:16"
+}
+
+
+### ==================== VIDEO MANAGEMENT ====================
+
+### 9. List all videos for a project
+GET http://localhost:8000/api/projects/{{project_id}}/videos?limit=50&offset=0
+
+###
+
+### 10. Delete a generated video
+### Replace {{video_id}} with the actual UUID
+DELETE http://localhost:8000/api/projects/{{project_id}}/videos/{{video_id}}
+
+
+### ============================================================
+### FRONTEND INTEGRATION GUIDE
+### ============================================================
+###
+### === Step 1: Create a Project ===
+###
+###   const res = await fetch('/api/projects', {
+###     method: 'POST',
+###     headers: { 'Content-Type': 'application/json' },
+###     body: JSON.stringify({ name: 'My Project', description: 'Optional' }),
+###   });
+###   const { data: project } = await res.json();
+###   const projectId = project.project_id;
+###
+###
+### === Step 2: Upload Reference Images ===
+###
+###   // 2a. Get presigned URL
+###   const uploadRes = await fetch(
+###     `/api/uploads/presigned-url?file_name=${file.name}&file_type=${file.type}&folder=attachment`
+###   );
+###   const { data: upload } = await uploadRes.json();
+###
+###   // 2b. Upload directly to S3
+###   const formData = new FormData();
+###   Object.entries(upload.fields).forEach(([key, value]) => {
+###     formData.append(key, value);
+###   });
+###   formData.append('file', file);  // MUST be last
+###
+###   await fetch(upload.base_url, { method: 'POST', body: formData });
+###
+###   // 2c. Use upload.file_url as the image URL
+###   const imageUrl = upload.file_url;
+###
+###
+### === Step 3: Generate Video ===
+###
+###   // FRAMES mode (single reference image)
+###   const genRes = await fetch(`/api/projects/${projectId}/generate`, {
+###     method: 'POST',
+###     headers: { 'Content-Type': 'application/json' },
+###     body: JSON.stringify({
+###       prompt: 'Your video description here',
+###       attachment_type: 'frames',
+###       attachment_url: imageUrl,
+###       model_type: 'fast',       // or 'quality'
+###       aspect_ratio: '16:9',     // or '9:16'
+###     }),
+###   });
+###   const { data: video } = await genRes.json();
+###   // video.video_url → S3 URL of generated video
+###   // video.status → 'completed' or 'failed'
+###
+###   // INGREDIENTS mode (first + last frame)
+###   const genRes2 = await fetch(`/api/projects/${projectId}/generate`, {
+###     method: 'POST',
+###     headers: { 'Content-Type': 'application/json' },
+###     body: JSON.stringify({
+###       prompt: 'Smooth transition between scenes',
+###       attachment_type: 'ingredients',
+###       first_frame_url: firstImageUrl,
+###       last_frame_url: lastImageUrl,
+###       model_type: 'quality',
+###       aspect_ratio: '16:9',
+###     }),
+###   });
+###
+###
+### === Step 4: List & Manage Videos ===
+###
+###   // List all videos for a project
+###   const listRes = await fetch(`/api/projects/${projectId}/videos`);
+###   const { data: videos, total } = await listRes.json();
+###
+###   // Delete a video
+###   await fetch(`/api/projects/${projectId}/videos/${videoId}`, {
+###     method: 'DELETE',
+###   });
+###
+### ============================================================
